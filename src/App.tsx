@@ -88,7 +88,7 @@ export default function App() {
   useEffect(() => {
     function addListeners(e: KeyboardEvent) {
       // don't capture keys when writing in search bar
-      if (e.target instanceof HTMLInputElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
       // don't capture keys when writing in comments
       if ((e.target as HTMLElement)?.id === 'contenteditable-root') return
 
