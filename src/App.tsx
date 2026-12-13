@@ -6,10 +6,10 @@ import {
   GRID_HEIGHT,
   INITIAL_BODY_LENGTH,
   intervalFor,
-  Point,
   randomPoint,
   turn,
 } from './game'
+import { draw } from './render'
 import { updateScore } from './utils'
 
 const COLORS = ['#e5e7eb', '#ef4444', '#22c55e', '#0ea5e9']
@@ -19,7 +19,7 @@ const KEY_DIRECTIONS: Record<string, Direction> = { w: 'up', a: 'left', s: 'down
 
 const storage = chrome.storage ? chrome.storage : browser.storage
 
-const initialGrid = { x: Math.floor((GRID_HEIGHT * 16) / 9), y: GRID_HEIGHT, pixel: 0 }
+const initialGrid = { x: Math.floor((GRID_HEIGHT * 16) / 9), y: GRID_HEIGHT }
 
 /** Ignore keys typed in search bar and comments. */
 function isTypingTarget(target: EventTarget | null) {
@@ -36,37 +36,65 @@ function swallow(e: Event) {
 }
 
 export default function App() {
-  const [grid, setGrid] = useState(initialGrid)
-  const [body, setBody] = useState<Point[]>(() => createSnake(initialGrid))
-  const [apple, setApple] = useState<Point>(() => randomPoint(initialGrid))
   const [showGame, setShowGame] = useState(true)
   const [showScore, setShowScore] = useState(false)
   const [showDonate, setShowDonate] = useState(false)
+  const [score, setScore] = useState(0)
   const [maxScore, setMaxScore] = useState(0)
 
-  // Mutable game state read by the game loop, which must not depend on renders.
-  const live = useRef({ body, apple, grid, direction: 'down' as Direction })
-  live.current.grid = grid
+  const containerRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  // Mutable game state read by the game loop. It lives outside Preact state so
+  // a step only repaints the canvas and re-renders when the score changes.
+  const live = useRef({
+    body: createSnake(initialGrid),
+    apple: randomPoint(initialGrid),
+    grid: initialGrid,
+    pixel: 0,
+    direction: 'down' as Direction,
+    color: COLORS[0],
+  })
   const requested = useRef<Direction>()
   const held = useRef(new Map<Direction, number>()) // direction -> keydown timestamp
   const colorIndex = useRef(0)
 
   function changeColor() {
     colorIndex.current = (colorIndex.current + 1) % COLORS.length
-    document.documentElement.style.setProperty('--snake-color', COLORS[colorIndex.current])
+    live.current.color = COLORS[colorIndex.current]
+    document.documentElement.style.setProperty('--snake-color', live.current.color)
   }
 
-  function placeSnake(nextBody: Point[], nextApple: Point) {
-    live.current.body = nextBody
-    live.current.apple = nextApple
-    setBody(nextBody)
-    setApple(nextApple)
+  function paint() {
+    const ctx = canvasRef.current?.getContext('2d')
+    if (!ctx) return
+    const { body, apple, grid, pixel, color } = live.current
+    draw(ctx, body, apple, grid, pixel, color, performance.now())
+  }
+
+  /** Fit the grid and the canvas to the player, keeping the grid height constant. */
+  function resize(container: HTMLElement, canvas: HTMLCanvasElement) {
+    const pixel = container.clientHeight / GRID_HEIGHT
+    const grid = { x: Math.floor((container.clientWidth / container.clientHeight) * GRID_HEIGHT), y: GRID_HEIGHT }
+    live.current.grid = grid
+    live.current.pixel = pixel
+
+    const ratio = window.devicePixelRatio || 1
+    canvas.style.width = grid.x * pixel + 'px'
+    canvas.style.height = grid.y * pixel + 'px'
+    canvas.width = Math.round(grid.x * pixel * ratio)
+    canvas.height = Math.round(grid.y * pixel * ratio)
+    canvas.getContext('2d')?.setTransform(ratio, 0, 0, ratio, 0, 0)
+    paint()
   }
 
   function restart() {
+    const { grid } = live.current
     live.current.direction = 'down'
+    live.current.body = createSnake(grid)
+    live.current.apple = randomPoint(grid)
     requested.current = undefined
-    placeSnake(createSnake(live.current.grid), randomPoint(live.current.grid))
+    setScore(0)
   }
 
   function endGame() {
@@ -83,10 +111,15 @@ export default function App() {
     state.direction = turn(state.direction, requested.current ?? state.direction)
     requested.current = undefined
 
-    const { body: nextBody, outcome } = advance(state.body, state.direction, state.apple, state.grid)
+    const { body, outcome } = advance(state.body, state.direction, state.apple, state.grid)
     if (outcome === 'crashed') return endGame()
 
-    placeSnake(nextBody, outcome === 'ate' ? randomPoint(state.grid) : state.apple)
+    state.body = body
+    if (outcome === 'ate') {
+      state.apple = randomPoint(state.grid)
+      setScore(body.length - INITIAL_BODY_LENGTH - 1)
+    }
+    paint()
   }
 
   useEffect(() => {
@@ -129,10 +162,16 @@ export default function App() {
     }
   }, [])
 
-  // Game loop: runs only while the game is visible. Holding the key of the
-  // current direction for BOOST_DELAY shortens the interval between steps.
+  // While the game is visible: keep the canvas fitted to the player and run the
+  // game loop. Holding the key of the current direction for BOOST_DELAY shortens
+  // the interval between steps. Nothing runs while the game is hidden.
   useEffect(() => {
-    if (!showGame) return
+    const container = containerRef.current
+    const canvas = canvasRef.current
+    if (!showGame || !container || !canvas) return
+
+    const observer = new ResizeObserver(() => resize(container, canvas))
+    observer.observe(container)
 
     let timer: ReturnType<typeof setTimeout>
     const loop = () => {
@@ -142,7 +181,10 @@ export default function App() {
     }
     timer = setTimeout(loop, intervalFor(0))
 
-    return () => clearTimeout(timer)
+    return () => {
+      observer.disconnect()
+      clearTimeout(timer)
+    }
   }, [showGame])
 
   if (showDonate) return <DonateDialog onClose={() => setShowDonate(false)} />
@@ -150,70 +192,17 @@ export default function App() {
 
   return (
     <div className="pointer-events-none absolute z-20 flex h-full w-full">
-      <div
-        ref={(gameRef) => {
-          if (!gameRef) return
-
-          const newGrid = {
-            y: GRID_HEIGHT,
-            pixel: gameRef.clientHeight / GRID_HEIGHT,
-            x: Math.floor((gameRef.clientWidth / gameRef.clientHeight) * GRID_HEIGHT),
-          }
-
-          if (newGrid.x != grid.x || newGrid.pixel != grid.pixel) setGrid(newGrid)
-        }}
-        className="flex h-full w-full items-center justify-center"
-      >
+      <div ref={containerRef} className="flex h-full w-full items-center justify-center">
         {showScore && (
           <div className="absolute top-2 flex w-full justify-start !px-6 text-2xl">
             <span className="score">
-              {body.length - INITIAL_BODY_LENGTH - 1} / {maxScore}
+              {score} / {maxScore}
             </span>
           </div>
         )}
-
-        <div id="snake-grid" className="relative" style={{ width: grid.x * grid.pixel, height: grid.y * grid.pixel }}>
-          {body.map(({ x, y }, i) => (
-            <Ball
-              key={i}
-              id={'snake-body-' + i}
-              point={{ x, y }}
-              pixel={grid.pixel}
-              brightness={Math.max(50, 100 - i * 5)}
-            />
-          ))}
-          <Ball id="apple" className="apple" point={apple} pixel={grid.pixel} />
-        </div>
+        <canvas ref={canvasRef} id="snake-grid" />
       </div>
     </div>
-  )
-}
-
-function Ball({
-  id,
-  point,
-  pixel,
-  className = '',
-  brightness = 100,
-}: {
-  id: string
-  point: Point
-  pixel: number
-  className?: string
-  brightness?: number
-}) {
-  return (
-    <div
-      id={id}
-      className={`ball ${className}`}
-      style={{
-        left: point.x * pixel,
-        top: point.y * pixel,
-        width: pixel,
-        height: pixel,
-        filter: brightness === 100 ? undefined : `brightness(${brightness}%)`,
-      }}
-    />
   )
 }
 

@@ -5,7 +5,7 @@
     "scripts": {
         "build:watch": "cross-env WATCH=true vite build --watch",
         "build": "vite build",
-        "test": "node --test src/game.test.ts",
+        "test": "node --test src/*.test.ts",
         "server": "http-server -c5 dist",
         "dev": "npm-run-all --parallel build:watch server"
     },
