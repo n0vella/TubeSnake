@@ -12,7 +12,7 @@ import {
 import { draw } from './render'
 import { updateScore } from './utils'
 
-const COLORS = ['#e5e7eb', '#ef4444', '#22c55e', '#0ea5e9']
+const COLORS = ['#e5e7eb', '#c026d3', '#22c55e', '#0ea5e9', '#be123c']
 const DONATE_AFTER_GAMES = [50, 150, 300, 500, 1000]
 
 const KEY_DIRECTIONS: Record<string, Direction> = { w: 'up', a: 'left', s: 'down', d: 'right' }
