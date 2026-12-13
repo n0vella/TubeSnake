@@ -10,6 +10,7 @@ export const INTERVAL = 40 // ms per step, less is faster
 export const BOOST_INTERVAL = 20 // ms per step while the direction key is held
 export const BOOST_DELAY = 300 // ms the direction must be held before the boost kicks in
 export const INITIAL_BODY_LENGTH = 4
+export const MAX_QUEUED_TURNS = 2
 
 const DELTAS: Record<Direction, Point> = {
   up: { x: 0, y: -1 },
@@ -35,9 +36,12 @@ export function randomPoint(grid: Grid, random: () => number = Math.random): Poi
   return { x: Math.floor(random() * grid.x), y: Math.floor(random() * grid.y) }
 }
 
-/** The snake can't reverse onto itself. */
-export function turn(current: Direction, requested: Direction): Direction {
-  return requested === OPPOSITE[current] ? current : requested
+/** Queues a turn if valid relative to the last planned direction. */
+export function enqueueTurn(queue: readonly Direction[], current: Direction, requested: Direction): Direction[] {
+  if (queue.length >= MAX_QUEUED_TURNS) return [...queue]
+  const last = queue[queue.length - 1] ?? current
+  if (requested === last || requested === OPPOSITE[last]) return [...queue]
+  return [...queue, requested]
 }
 
 export function advance(body: Point[], direction: Direction, apple: Point, grid: Grid) {

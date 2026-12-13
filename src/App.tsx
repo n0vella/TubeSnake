@@ -3,11 +3,11 @@ import {
   advance,
   createSnake,
   Direction,
+  enqueueTurn,
   GRID_HEIGHT,
   INITIAL_BODY_LENGTH,
   intervalFor,
   randomPoint,
-  turn,
 } from './game'
 import { draw } from './render'
 import { updateScore } from './utils'
@@ -54,8 +54,10 @@ export default function App() {
     pixel: 0,
     direction: 'down' as Direction,
     color: COLORS[0],
+    playing: true,
   })
-  const requested = useRef<Direction>()
+  live.current.playing = showGame
+  const queue = useRef<Direction[]>([])
   const held = useRef(new Map<Direction, number>()) // direction -> keydown timestamp
   const colorIndex = useRef(0)
 
@@ -93,7 +95,7 @@ export default function App() {
     live.current.direction = 'down'
     live.current.body = createSnake(grid)
     live.current.apple = randomPoint(grid)
-    requested.current = undefined
+    queue.current = []
     setScore(0)
   }
 
@@ -103,13 +105,14 @@ export default function App() {
       if (DONATE_AFTER_GAMES.includes(games)) setShowDonate(true)
     })
     restart()
+    live.current.playing = false
     setShowGame(false)
   }
 
   function tick() {
     const state = live.current
-    state.direction = turn(state.direction, requested.current ?? state.direction)
-    requested.current = undefined
+    const next = queue.current.shift()
+    if (next) state.direction = next
 
     const { body, outcome } = advance(state.body, state.direction, state.apple, state.grid)
     if (outcome === 'crashed') return endGame()
@@ -132,7 +135,9 @@ export default function App() {
       const direction = KEY_DIRECTIONS[key]
 
       if (direction) {
-        requested.current = direction
+        if (!e.repeat && live.current.playing) {
+          queue.current = enqueueTurn(queue.current, live.current.direction, direction)
+        }
         if (!held.current.has(direction)) held.current.set(direction, Date.now())
         if (direction === 'down') setShowGame(true)
         swallow(e)
