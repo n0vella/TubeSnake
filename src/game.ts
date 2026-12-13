@@ -8,7 +8,7 @@ export type Outcome = 'moved' | 'ate' | 'crashed'
 export const GRID_HEIGHT = 70 // grid squares on height
 export const INTERVAL = 40 // ms per step, less is faster
 export const BOOST_INTERVAL = 20 // ms per step while the direction key is held
-export const BOOST_DELAY = 200 // ms the direction must be held before the boost kicks in
+export const BOOST_DELAY = 300 // ms the direction must be held before the boost kicks in
 export const INITIAL_BODY_LENGTH = 4
 
 const DELTAS: Record<Direction, Point> = {
